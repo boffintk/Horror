@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <title>Terror 3D Mobile</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        canvas { display: block; }
+        
+        /* Controles Táctiles */
+        #joystick-container {
+            position: absolute; bottom: 40px; left: 40px;
+            width: 120px; height: 120px; background: rgba(255,255,255,0.1);
+            border-radius: 50%; touch-action: none; border: 2px solid rgba(255,255,255,0.3);
+        }
+        #joystick-knob {
+            position: absolute; width: 50px; height: 50px;
+            background: rgba(255,255,255,0.5); border-radius: 50%;
+            left: 35px; top: 35px;
+        }
+        #instructions {
+            position: absolute; top: 10px; width: 100%; color: white;
+            text-align: center; pointer-events: none; text-shadow: 2px 2px 4px #000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="instructions">Usa el joystick para moverte y desliza la pantalla para mirar</div>
+    <div id="joystick-container">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- CONFIGURACIÓN ESCENA ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x000000, 0.15); // Niebla para el terror
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        // --- ILUMINACIÓN (LINTERNA) ---
+        const flashlight = new THREE.SpotLight(0xffffff, 5);
+        flashlight.angle = Math.PI / 6;
+        flashlight.penumbra = 0.3;
+        flashlight.decay = 2;
+        flashlight.distance = 20;
+        camera.add(flashlight);
+        flashlight.position.set(0, 0, 1);
+        flashlight.target = new THREE.Object3D();
+        camera.add(flashlight.target);
+        flashlight.target.position.set(0, 0, -5);
+        scene.add(camera);
+
+        const ambient = new THREE.AmbientLight(0x050505); // Luz mínima
+        scene.add(ambient);
+
+        // --- MUNDO (PASILLOS) ---
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x444433 });
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+
+        // Suelo
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        scene.add(floor);
+
+        // Generar algunos muros aleatorios para el laberinto
+        for(let i=0; i<30; i++) {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 5, 4), wallMat);
+            wall.position.set(Math.random()*40-20, 2.5, Math.random()*40-20);
+            scene.add(wall);
+        }
+
+        // --- CONTROLES TÁCTILES ---
+        let moveForward = 0, moveRight = 0;
+        const joystick = document.getElementById('joystick-knob');
+        const container = document.getElementById('joystick-container');
+        let touchId = null;
+
+        container.addEventListener('touchstart', e => {
+            touchId = e.targetTouches[0].identifier;
+        });
+
+        window.addEventListener('touchmove', e => {
+            for (let t of e.changedTouches) {
+                if (t.identifier === touchId) {
+                    const rect = container.getBoundingClientRect();
+                    const centerX = rect.left + rect.width/2;
+                    const centerY = rect.top + rect.height/2;
+                    
+                    let dx = t.clientX - centerX;
+                    let dy = t.clientY - centerY;
+                    const dist = Math.min(Math.sqrt(dx*dx + dy*dy), 40);
+                    const angle = Math.atan2(dy, dx);
+                    
+                    const knobX = Math.cos(angle) * dist;
+                    const knobY = Math.sin(angle) * dist;
+                    
+                    joystick.style.transform = `translate(${knobX}px, ${knobY}px)`;
+                    
+                    moveRight = knobX / 40;
+                    moveForward = -knobY / 40;
+                } else {
+                    // Rotación de cámara al deslizar en el resto de la pantalla
+                    camera.rotation.y -= t.force ? 0 : e.movementX * 0.005;
+                }
+            }
+        });
+
+        // Rotación para tablet (Touch simple)
+        let lastTouchX = 0;
+        window.addEventListener('touchstart', e => {
+            if(e.target.id !== "joystick-knob") lastTouchX = e.touches[0].clientX;
+        });
+
+        window.addEventListener('touchmove', e => {
+            if(e.target.id !== "joystick-knob") {
+                let touchX = e.touches[0].clientX;
+                let deltaX = touchX - lastTouchX;
+                camera.rotation.y -= deltaX * 0.008;
+                lastTouchX = touchX;
+            }
+        });
+
+        window.addEventListener('touchend', e => {
+            for (let t of e.changedTouches) {
+                if (t.identifier === touchId) {
+                    touchId = null;
+                    moveForward = 0; moveRight = 0;
+                    joystick.style.transform = `translate(0, 0)`;
+                }
+            }
+        });
+
+        // --- BUCLE DE ANIMACIÓN ---
+        camera.position.y = 1.6; // Altura de los ojos
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Movimiento basado en la dirección de la cámara
+            const speed = 0.1;
+            camera.translateZ(-moveForward * speed);
+            camera.translateX(moveRight * speed);
+            camera.position.y = 1.6; // Mantener altura fija
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
